@@ -1,0 +1,30 @@
+const photos = {
+  medicine: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&w=800&q=85',
+  vitamin: 'https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=800&q=85',
+  care: 'https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?auto=format&fit=crop&w=800&q=85',
+  nebulizer: 'https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=800&q=85',
+  bp: 'https://images.unsplash.com/photo-1559757175-0eb30cd8c063?auto=format&fit=crop&w=800&q=85',
+  oximeter: 'https://images.unsplash.com/photo-1615486511484-92e172cc4fe0?auto=format&fit=crop&w=800&q=85',
+  support: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=800&q=85',
+  firstaid: 'https://images.unsplash.com/photo-1603398938378-e54eab446dde?auto=format&fit=crop&w=800&q=85',
+}
+
+export const products = [
+  { id: 'paracetamol-650', name: 'Paracetamol 650 mg', brand: 'MediCare', type: 'medicine', category: 'Pain relief', description: 'A commonly used pain-relief and fever medicine. Always follow the dosage advised by a healthcare professional.', price: 32, mrp: 40, prescription: false, stock: 'In stock', image: photos.medicine, pack: 'Strip of 15 tablets' },
+  { id: 'vitamin-d3', name: 'Vitamin D3 60K', brand: 'WellSpring', type: 'medicine', category: 'Vitamins', description: 'Vitamin D3 supplement capsules to support healthy bones and overall wellbeing.', price: 118, mrp: 140, prescription: false, stock: 'In stock', image: photos.vitamin, pack: 'Pack of 4 capsules' },
+  { id: 'cetirizine-10', name: 'Cetirizine 10 mg', brand: 'ClearDay', type: 'medicine', category: 'Allergy care', description: 'An antihistamine tablet for relief from common allergy symptoms. Use as directed by your doctor.', price: 24, mrp: 30, prescription: false, stock: 'Low stock', image: photos.medicine, pack: 'Strip of 10 tablets' },
+  { id: 'omeprazole-20', name: 'Omeprazole 20 mg', brand: 'GastroCare', type: 'medicine', category: 'Digestive health', description: 'Capsules for acid-related digestive concerns. Consult your doctor before use.', price: 56, mrp: 68, prescription: true, stock: 'In stock', image: photos.care, pack: 'Strip of 10 capsules' },
+  { id: 'bandage-roll', name: 'Cotton Crepe Bandage', brand: 'CarePlus', type: 'equipment', category: 'First aid', description: 'Soft, reusable cotton crepe bandage for comfortable support and dressing retention.', price: 85, mrp: 105, prescription: false, stock: 'In stock', image: photos.firstaid, pack: '10 cm × 4 m' },
+  { id: 'digital-thermometer', name: 'Digital Thermometer', brand: 'ThermoSure', type: 'equipment', category: 'Monitoring', description: 'Easy-to-read digital thermometer with a clear display and a quick temperature reading.', price: 199, mrp: 249, prescription: false, stock: 'In stock', image: photos.support, pack: '1 device' },
+  { id: 'pulse-oximeter', name: 'Pulse Oximeter', brand: 'VitalTrack', type: 'equipment', category: 'Monitoring', description: 'Compact fingertip pulse oximeter to display blood oxygen saturation and pulse rate.', price: 849, mrp: 1099, prescription: false, stock: 'Low stock', image: photos.oximeter, pack: '1 device' },
+  { id: 'nebulizer', name: 'Portable Mesh Nebulizer', brand: 'BreatheWell', type: 'equipment', category: 'Respiratory', description: 'A compact, quiet mesh nebulizer designed for convenient respiratory care at home or on the go.', price: 1899, mrp: 2499, prescription: false, stock: 'In stock', image: photos.nebulizer, pack: '1 device with accessories' },
+  { id: 'bp-monitor', name: 'Digital BP Monitor', brand: 'VitalTrack', type: 'equipment', category: 'Monitoring', description: 'Automatic upper-arm blood pressure monitor with a large, easy-to-read display.', price: 1699, mrp: 2199, prescription: false, stock: 'In stock', image: photos.bp, pack: '1 device with cuff' },
+  { id: 'first-aid-kit', name: 'Home First Aid Kit', brand: 'CarePlus', type: 'equipment', category: 'First aid', description: 'A thoughtfully stocked home first aid kit for everyday minor cuts, scrapes and care.', price: 549, mrp: 699, prescription: false, stock: 'In stock', image: photos.firstaid, pack: '42 essential pieces' },
+  { id: 'glucose-monitor', name: 'Blood Glucose Monitor', brand: 'GlucoEase', type: 'equipment', category: 'Monitoring', description: 'Simple glucose monitoring meter with a large display and a carry case for daily use.', price: 1249, mrp: 1599, prescription: false, stock: 'Out of stock', image: photos.support, pack: '1 meter kit' },
+  { id: 'knee-support', name: 'Adjustable Knee Support', brand: 'MoveWell', type: 'equipment', category: 'Mobility support', description: 'Adjustable, breathable knee support designed to provide comfortable everyday compression.', price: 399, mrp: 499, prescription: false, stock: 'In stock', image: photos.support, pack: '1 support' },
+  { id: 'surgical-mask', name: '3-Ply Surgical Masks', brand: 'SafeDay', type: 'equipment', category: 'Personal care', description: 'Lightweight, three-layer disposable face masks for daily personal protection.', price: 120, mrp: 160, prescription: false, stock: 'In stock', image: photos.care, pack: 'Box of 50' },
+  { id: 'saline-nasal-spray', name: 'Saline Nasal Spray', brand: 'BreatheWell', type: 'medicine', category: 'Respiratory', description: 'Gentle saline spray to moisturise and rinse dry nasal passages.', price: 89, mrp: 110, prescription: false, stock: 'In stock', image: photos.medicine, pack: '20 ml bottle' },
+  { id: 'antiseptic-cream', name: 'Antiseptic Cream', brand: 'CarePlus', type: 'medicine', category: 'First aid', description: 'Everyday antiseptic cream for minor cuts and grazes. Follow pack directions.', price: 68, mrp: 82, prescription: false, stock: 'Low stock', image: photos.care, pack: '20 g tube' },
+]
+
+export const productCategories = ['All products', 'Pain relief', 'Vitamins', 'Allergy care', 'Respiratory', 'Monitoring', 'First aid', 'Mobility support', 'Personal care', 'Digestive health']
