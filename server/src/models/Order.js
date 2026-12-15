@@ -27,6 +27,7 @@ const orderSchema = new mongoose.Schema({
   paymentMethod: { type: String, enum: ['UPI', 'CARD', 'PAY_AT_PICKUP'], required: true },
   paymentStatus: { type: String, enum: ['PENDING', 'SIMULATED_PAID', 'FAILED', 'REFUNDED'], default: 'PENDING', index: true },
   orderStatus: { type: String, enum: ['PLACED', 'ACCEPTED', 'REJECTED', 'PROCESSING', 'READY_FOR_PICKUP', 'DISPATCHED', 'DELIVERED', 'CANCELLED'], default: 'PLACED', index: true },
+  stockRestored: { type: Boolean, default: false, index: true },
   totalAmount: { type: Number, required: true, min: 0.01 },
 }, { timestamps: true })
 

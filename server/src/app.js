@@ -9,6 +9,7 @@ import customerRoutes from './routes/customerRoutes.js'
 import sellerRoutes from './routes/sellerRoutes.js'
 import productRoutes from './routes/productRoutes.js'
 import inventoryRoutes from './routes/inventoryRoutes.js'
+import orderRoutes from './routes/orderRoutes.js'
 import { health } from './controllers/healthController.js'
 import { errorHandler, notFoundHandler } from './middleware/errorMiddleware.js'
 import { requestSecurityMiddleware } from './middleware/requestSecurityMiddleware.js'
@@ -49,6 +50,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/sellers', sellerRoutes)
 app.use('/api/sellers/inventory', inventoryRoutes)
 app.use('/api/products', productRoutes)
+app.use('/api/orders', orderRoutes)
 app.use('/api/customer', customerRoutes)
 app.use('/api/admin', adminRoutes)
 app.use(notFoundHandler)
