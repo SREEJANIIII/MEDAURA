@@ -1,4 +1,5 @@
 import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { Link } from 'react-router-dom'
 
 const labels = { NOT_SUBMITTED: 'Not submitted', PENDING: 'Pending review', APPROVED: 'Approved', REJECTED: 'Rejected' }
 
@@ -7,7 +8,7 @@ export function SellerApplicationForm({ form, setForm, status, message, submitti
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }))
   return <div className="page-wrap container account-page">
     <div className="page-heading"><div><span className="eyebrow">SELLER ONBOARDING</span><h1>Business application</h1><p>Submit your business details for review. Approval is required before selling features can be enabled.</p></div><span className="demo-badge"><ShieldCheck size={14} /> {labels[status] || labels.NOT_SUBMITTED}</span></div>
-    {status === 'REJECTED' && <p className="form-message form-error" role="alert">Application feedback: {form.rejectionReason || 'Please review your details and resubmit.'}</p>}
+    <Link className="seller-application-dashboard-link" to="/seller/dashboard">Open seller dashboard <ArrowRight size={14} /></Link>{status === 'REJECTED' && <p className="form-message form-error" role="alert">Application feedback: {form.rejectionReason || 'Please review your details and resubmit.'}</p>}
     <section className="account-panel"><form onSubmit={submitApplication} className="auth-form">
       <label className="form-field"><span>Store name</span><input required disabled={locked} value={form.storeName} onChange={(event) => update('storeName', event.target.value)} /></label>
       <div className="account-form-grid"><label className="form-field"><span>Owner name</span><input required disabled={locked} value={form.ownerName} onChange={(event) => update('ownerName', event.target.value)} /></label><label className="form-field"><span>Business type</span><select disabled={locked} value={form.businessType} onChange={(event) => update('businessType', event.target.value)}><option value="pharmacy">Pharmacy</option><option value="medical-equipment">Medical equipment supplier</option><option value="combined">Pharmacy and equipment</option></select></label><label className="form-field"><span>Business phone</span><input required disabled={locked} type="tel" value={form.businessPhone} onChange={(event) => update('businessPhone', event.target.value)} /></label><label className="form-field"><span>Business email</span><input required disabled={locked} type="email" value={form.businessEmail} onChange={(event) => update('businessEmail', event.target.value)} /></label></div>
