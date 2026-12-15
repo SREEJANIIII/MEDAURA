@@ -25,9 +25,12 @@ export function errorHandler(error, _req, res, _next) {
   }
 
   if (error?.code === 11000) {
+    const duplicateCode = error.keyPattern?.product && error.keyPattern?.seller
+      ? 'DUPLICATE_INVENTORY'
+      : error.keyPattern?.email ? 'EMAIL_EXISTS' : 'DUPLICATE_RESOURCE'
     res.status(409).json({
       success: false,
-      error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' },
+      error: { code: duplicateCode, message: duplicateCode === 'EMAIL_EXISTS' ? 'An account with this email already exists.' : 'This resource already exists.' },
     })
     return
   }
