@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import request from 'supertest'
 import app from '../src/app.js'
 import { Inventory } from '../src/models/Inventory.js'
+import { Order } from '../src/models/Order.js'
 import { Product } from '../src/models/Product.js'
 import { Seller } from '../src/models/Seller.js'
 
@@ -81,4 +82,85 @@ test('invalid order identifiers and unapproved sellers are rejected safely', asy
   assert.equal((await customer.agent.get('/api/orders/not-an-object-id')).status, 400)
   const pending = await register('seller', 'b7-pending')
   assert.equal((await pending.agent.get('/api/sellers/orders')).status, 403)
+})
+
+async function createOffer(label, stockQuantity = 1) {
+  const createdProduct = await Product.create({ name: `B7 ${label}`, slug: `b7-${label.toLowerCase()}-${Date.now()}-${Math.random()}`, sku: `B7-${label.toUpperCase()}-${Date.now()}-${Math.random()}`, category: 'MEDICAL_EQUIPMENT' })
+  return Inventory.create({ product: createdProduct._id, seller: seller._id, sellingPrice: 10, stockQuantity, fulfilmentOptions: ['pickup'] })
+}
+
+test('concurrent purchases of final stock allow exactly one order', async () => {
+  const offer = await createOffer('FinalStock', 1)
+  const body = orderBody([{ inventoryId: offer._id.toString(), quantity: 1 }])
+  const results = await Promise.all([customer.agent.post('/api/orders').set(headers).send(body), otherCustomer.agent.post('/api/orders').set(headers).send(body)])
+  assert.deepEqual(results.map((result) => result.status).sort(), [201, 409])
+  assert.equal((await Inventory.findById(offer._id)).stockQuantity, 0)
+  assert.equal(await OrderCountForInventory(offer._id), 1)
+})
+
+async function OrderCountForInventory(inventoryId) {
+  return Order.countDocuments({ 'items.inventory': inventoryId })
+}
+
+test('concurrent seller transitions have one winning state and restore stock once', async () => {
+  const offer = await createOffer('ConcurrentStatus', 1)
+  const created = await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: offer._id.toString(), quantity: 1 }]))
+  assert.equal(created.status, 201)
+  const orderId = created.body.data.order.id
+  const results = await Promise.all([
+    sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'ACCEPTED' }),
+    sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'REJECTED' }),
+  ])
+  assert.equal(results.filter((result) => result.status === 200).length, 1)
+  assert.equal(results.filter((result) => result.status === 409).length, 1)
+  const current = await Order.findById(orderId)
+  if (current.orderStatus === 'ACCEPTED') {
+    assert.equal((await sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'CANCELLED' })).status, 200)
+  }
+  assert.equal((await Inventory.findById(offer._id)).stockQuantity, 1)
+})
+
+test('multi-item restoration preserves manual unavailability and is idempotent', async () => {
+  const first = await createOffer('RestoreOne', 1)
+  const second = await createOffer('RestoreTwo', 1)
+  const created = await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: first._id.toString(), quantity: 1 }, { inventoryId: second._id.toString(), quantity: 1 }]))
+  assert.equal(created.status, 201)
+  await Inventory.updateOne({ _id: second._id }, { $set: { availability: 'UNAVAILABLE' } })
+  const orderId = created.body.data.order.id
+  assert.equal((await sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'REJECTED' })).status, 200)
+  assert.equal((await Inventory.findById(first._id)).stockQuantity, 1)
+  const secondAfter = await Inventory.findById(second._id)
+  assert.equal(secondAfter.stockQuantity, 1)
+  assert.equal(secondAfter.availability, 'UNAVAILABLE')
+  assert.equal((await sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'REJECTED' })).status, 409)
+  assert.equal((await Inventory.findById(first._id)).stockQuantity, 1)
+  assert.equal((await Inventory.findById(second._id)).stockQuantity, 1)
+})
+
+test('restoration failure is reported and retryable without duplicating prior increments', async () => {
+  const first = await createOffer('FailureOne', 1)
+  const second = await createOffer('FailureTwo', 1)
+  const created = await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: first._id.toString(), quantity: 1 }, { inventoryId: second._id.toString(), quantity: 1 }]))
+  assert.equal(created.status, 201)
+  const orderId = created.body.data.order.id
+  await Inventory.deleteOne({ _id: second._id })
+  const failed = await sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'REJECTED' })
+  assert.equal(failed.status, 503)
+  assert.equal((await Inventory.findById(first._id)).stockQuantity, 1)
+  const retry = await sellerAgent.patch(`/api/sellers/orders/${orderId}/status`).set(headers).send({ status: 'REJECTED' })
+  assert.equal(retry.status, 503)
+  assert.equal((await Inventory.findById(first._id)).stockQuantity, 1)
+})
+
+test('order creation revalidates seller approval, product activity, and listing availability', async () => {
+  const sellerState = await Seller.findById(seller._id).select('verificationStatus')
+  const offer = await createOffer('Revalidation', 2)
+  await Seller.updateOne({ _id: seller._id }, { $set: { verificationStatus: 'PENDING' } })
+  assert.equal((await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: offer._id.toString(), quantity: 1 }]))).status, 403)
+  await Seller.updateOne({ _id: seller._id }, { $set: { verificationStatus: sellerState.verificationStatus } })
+  await Product.updateOne({ _id: offer.product }, { $set: { active: false } })
+  assert.equal((await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: offer._id.toString(), quantity: 1 }]))).status, 409)
+  await Product.updateOne({ _id: offer.product }, { $set: { active: true } })
+  await Inventory.updateOne({ _id: offer._id }, { $set: { availability: 'UNAVAILABLE' } })
+  assert.equal((await customer.agent.post('/api/orders').set(headers).send(orderBody([{ inventoryId: offer._id.toString(), quantity: 1 }]))).status, 409)
 })

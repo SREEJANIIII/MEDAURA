@@ -1,9 +1,10 @@
 import { Inventory } from '../models/Inventory.js'
 import { Order } from '../models/Order.js'
+import { Product } from '../models/Product.js'
 import { Seller } from '../models/Seller.js'
 
 const productFields = 'name slug sku category brand active'
-const sellerFields = 'storeName ownerName businessPhone businessEmail address fulfilmentOptions verificationStatus'
+const sellerFields = 'storeName address fulfilmentOptions'
 const transitions = {
   PLACED: new Set(['ACCEPTED', 'REJECTED', 'CANCELLED']),
   ACCEPTED: new Set(['PROCESSING', 'CANCELLED']),
@@ -16,7 +17,7 @@ const transitions = {
 function fail(status, code, message) { const error = new Error(message); error.status = status; error.code = code; return error }
 function orderView(order) {
   const value = order.toObject ? order.toObject() : order
-  return { id: value._id.toString(), customer: value.customer?.toString(), seller: value.seller, items: value.items, fulfilmentType: value.fulfilmentType, deliveryAddress: value.deliveryAddress, contactPhone: value.contactPhone, paymentMethod: value.paymentMethod, paymentStatus: value.paymentStatus, orderStatus: value.orderStatus, totalAmount: value.totalAmount, createdAt: value.createdAt, updatedAt: value.updatedAt }
+  return { id: value._id.toString(), seller: value.seller, items: value.items, fulfilmentType: value.fulfilmentType, deliveryAddress: value.deliveryAddress, contactPhone: value.contactPhone, paymentMethod: value.paymentMethod, paymentStatus: value.paymentStatus, orderStatus: value.orderStatus, totalAmount: value.totalAmount, createdAt: value.createdAt, updatedAt: value.updatedAt }
 }
 function safeOrder(order) { return orderView(order) }
 async function sellerForUser(req, res) {
@@ -26,11 +27,50 @@ async function sellerForUser(req, res) {
 }
 function listQuery(req) { return { page: req.validatedQuery.page, limit: req.validatedQuery.limit, skip: (req.validatedQuery.page - 1) * req.validatedQuery.limit } }
 
-async function restoreStock(order, session) {
-  const claimed = await Order.findOneAndUpdate({ _id: order._id, stockRestored: false }, { $set: { stockRestored: true } }, { returnDocument: 'after', session })
-  if (!claimed) return false
-  for (const item of order.items) await Inventory.updateOne({ _id: item.inventory, seller: order.seller }, { $inc: { stockQuantity: item.quantity }, $set: { availability: 'AVAILABLE' } }, { session })
+async function restoreStock(order) {
+  const failedItems = []
+  for (const item of order.items) {
+    const result = await Inventory.updateOne(
+      { _id: item.inventory, seller: order.seller, stockRestoredOrders: { $ne: order._id } },
+      { $inc: { stockQuantity: item.quantity }, $addToSet: { stockRestoredOrders: order._id } },
+      { runValidators: true },
+    )
+    if (result.modifiedCount === 1) continue
+
+    const existing = await Inventory.findById(item.inventory).select('+stockRestoredOrders seller').lean()
+    const alreadyRestored = existing?.seller?.toString() === order.seller.toString()
+      && existing.stockRestoredOrders?.some((id) => id.toString() === order._id.toString())
+    if (!alreadyRestored) failedItems.push(item.inventory.toString())
+  }
+
+  if (failedItems.length > 0) {
+    const error = fail(503, 'STOCK_RESTORATION_FAILED', 'Stock restoration is incomplete and must be retried.')
+    error.failedItems = failedItems
+    throw error
+  }
+
+  const completed = await Order.updateOne({ _id: order._id, stockRestored: false }, { $set: { stockRestored: true } })
+  if (completed.matchedCount !== 1 && !(await Order.exists({ _id: order._id, stockRestored: true }))) {
+    throw fail(503, 'STOCK_RESTORATION_FAILED', 'Stock was restored but the restoration record could not be finalized.')
+  }
   return true
+}
+
+async function compensateStock(reservations) {
+  const failures = []
+  for (const { id, quantity } of reservations) {
+    try {
+      const result = await Inventory.updateOne({ _id: id, stockQuantity: { $gte: 0 } }, { $inc: { stockQuantity: quantity } }, { runValidators: true })
+      if (result.modifiedCount !== 1) failures.push(id.toString())
+    } catch {
+      failures.push(id.toString())
+    }
+  }
+  if (failures.length > 0) {
+    const error = fail(503, 'STOCK_COMPENSATION_FAILED', 'Order creation failed and stock compensation requires recovery.')
+    error.failedItems = failures
+    throw error
+  }
 }
 
 export async function createOrder(req, res) {
@@ -51,19 +91,36 @@ export async function createOrder(req, res) {
     if (!listing.fulfilmentOptions.includes(fulfilmentType === 'DELIVERY' ? 'delivery' : 'pickup')) throw fail(409, 'FULFILMENT_UNAVAILABLE', 'The selected fulfilment method is not available for one or more listings.')
     checked.push({ listing, quantity: item.quantity })
   }
-  const decremented = []
+  const reservations = []
   try {
-    for (const { listing, quantity } of checked) {
-      const result = await Inventory.updateOne({ _id: listing._id, seller: seller._id, availability: 'AVAILABLE', stockQuantity: { $gte: quantity } }, { $inc: { stockQuantity: -quantity } })
-      if (result.modifiedCount !== 1) throw fail(409, 'INSUFFICIENT_STOCK', 'Stock changed while placing the order. Please try again.')
-      decremented.push({ id: listing._id, quantity })
+    for (const { listing: initialListing, quantity } of checked) {
+      const currentSeller = await Seller.findOne({ _id: seller._id, verificationStatus: 'APPROVED' }).lean()
+      if (!currentSeller) throw fail(409, 'SELLER_NOT_APPROVED', 'Seller approval changed while placing the order.')
+      const product = await Product.findOne({ _id: initialListing.product._id, active: true }).select(productFields).lean()
+      if (!product) throw fail(409, 'PRODUCT_UNAVAILABLE', 'A product became unavailable while placing the order.')
+      const fulfilmentOption = fulfilmentType === 'DELIVERY' ? 'delivery' : 'pickup'
+      const listing = await Inventory.findOne({ _id: initialListing._id, seller: seller._id, availability: 'AVAILABLE', fulfilmentOptions: fulfilmentOption, sellingPrice: initialListing.sellingPrice, stockQuantity: { $gte: quantity } }).lean()
+      if (!listing || !listing.fulfilmentOptions.includes(fulfilmentType === 'DELIVERY' ? 'delivery' : 'pickup')) throw fail(409, 'FULFILMENT_UNAVAILABLE', 'A listing became unavailable while placing the order.')
+      const reserved = await Inventory.findOneAndUpdate({ _id: listing._id, seller: seller._id, availability: 'AVAILABLE', fulfilmentOptions: fulfilmentOption, sellingPrice: listing.sellingPrice, stockQuantity: { $gte: quantity } }, { $inc: { stockQuantity: -quantity } }, { returnDocument: 'after', runValidators: true }).lean()
+      if (!reserved) throw fail(409, 'INSUFFICIENT_STOCK', 'Stock changed while placing the order. Please try again.')
+      reservations.push({ id: reserved._id, quantity })
+      initialListing.product = product
+      initialListing.sellingPrice = listing.sellingPrice
     }
+    const finalSeller = await Seller.findOne({ _id: seller._id, verificationStatus: 'APPROVED' }).lean()
+    if (!finalSeller) throw fail(409, 'SELLER_NOT_APPROVED', 'Seller approval changed while placing the order.')
+    const finalListings = await Inventory.find({ _id: { $in: checked.map(({ listing }) => listing._id) }, seller: seller._id, availability: 'AVAILABLE', fulfilmentOptions: fulfilmentType === 'DELIVERY' ? 'delivery' : 'pickup' }).select('_id').lean()
+    if (finalListings.length !== checked.length) throw fail(409, 'FULFILMENT_UNAVAILABLE', 'A listing became unavailable while placing the order.')
+    const finalProducts = await Product.find({ _id: { $in: checked.map(({ listing }) => listing.product._id) }, active: true }).select(productFields).lean()
+    if (finalProducts.length !== new Set(checked.map(({ listing }) => listing.product._id.toString())).size) throw fail(409, 'PRODUCT_UNAVAILABLE', 'A product became unavailable while placing the order.')
     const orderItems = checked.map(({ listing, quantity }) => ({ product: listing.product._id, inventory: listing._id, productNameSnapshot: listing.product.name, quantity, unitPriceSnapshot: listing.sellingPrice, subtotal: Number((listing.sellingPrice * quantity).toFixed(2)) }))
     const totalAmount = Number(orderItems.reduce((sum, item) => sum + item.subtotal, 0).toFixed(2))
     const order = await Order.create({ customer: req.user._id, seller: seller._id, items: orderItems, fulfilmentType, deliveryAddress: fulfilmentType === 'DELIVERY' ? deliveryAddress : undefined, contactPhone, paymentMethod, paymentStatus: 'PENDING', totalAmount })
     res.status(201).json({ success: true, data: { order: safeOrder(order), stockSafety: 'Atomic conditional stock decrements were used; MongoDB transactions are not required by this endpoint.' } })
   } catch (error) {
-    await Promise.all(decremented.map(({ id, quantity }) => Inventory.updateOne({ _id: id }, { $inc: { stockQuantity: quantity } })))
+    if (reservations.length > 0) {
+      await compensateStock(reservations)
+    }
     throw error
   }
 }
@@ -80,14 +137,24 @@ export async function getSellerOrder(req, res) { const seller = await sellerForU
 export async function updateSellerOrderStatus(req, res) {
   const seller = await sellerForUser(req, res); if (!seller) return
   const { status } = req.validatedBody
-  const order = await Order.findOne({ _id: req.validatedParams.orderId, seller: seller._id })
-  if (!order) throw fail(404, 'ORDER_NOT_FOUND', 'Order not found.')
-  if (!transitions[order.orderStatus]?.has(status)) throw fail(409, 'INVALID_ORDER_TRANSITION', `Cannot change an order from ${order.orderStatus} to ${status}.`)
-  if (status === 'READY_FOR_PICKUP' && order.fulfilmentType !== 'PICKUP') throw fail(409, 'INVALID_ORDER_TRANSITION', 'Only pickup orders can become ready for pickup.')
-  if (status === 'DISPATCHED' && order.fulfilmentType !== 'DELIVERY') throw fail(409, 'INVALID_ORDER_TRANSITION', 'Only delivery orders can be dispatched.')
-  if (status === 'CANCELLED' || status === 'REJECTED') await restoreStock(order)
-  order.orderStatus = status
-  await order.save()
+  const existing = await Order.findOne({ _id: req.validatedParams.orderId, seller: seller._id })
+  if (!existing) throw fail(404, 'ORDER_NOT_FOUND', 'Order not found.')
+  const isRestorationStatus = status === 'CANCELLED' || status === 'REJECTED'
+  const isRetry = isRestorationStatus && existing.orderStatus === status && !existing.stockRestored
+  if (!isRetry && !transitions[existing.orderStatus]?.has(status)) throw fail(409, 'INVALID_ORDER_TRANSITION', `Cannot change an order from ${existing.orderStatus} to ${status}.`)
+  if (status === 'READY_FOR_PICKUP' && existing.fulfilmentType !== 'PICKUP') throw fail(409, 'INVALID_ORDER_TRANSITION', 'Only pickup orders can become ready for pickup.')
+  if (status === 'DISPATCHED' && existing.fulfilmentType !== 'DELIVERY') throw fail(409, 'INVALID_ORDER_TRANSITION', 'Only delivery orders can be dispatched.')
+
+  const allowedPrevious = Object.entries(transitions).filter(([, next]) => next.has(status)).map(([current]) => current)
+  const order = isRetry
+    ? existing
+    : await Order.findOneAndUpdate(
+      { _id: existing._id, seller: seller._id, orderStatus: { $in: allowedPrevious }, ...(isRestorationStatus ? { stockRestored: false } : {}) },
+      { $set: { orderStatus: status, ...(isRestorationStatus ? { stockRestored: false } : {}) } },
+      { returnDocument: 'after', runValidators: true },
+    )
+  if (!order) throw fail(409, 'ORDER_STATE_CHANGED', 'The order changed before this status update could be applied. Please refresh and try again.')
+  if (isRestorationStatus && !order.stockRestored) await restoreStock(order)
   await order.populate('seller', sellerFields)
   res.json({ success: true, data: { order: safeOrder(order) } })
 }
