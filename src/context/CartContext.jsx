@@ -3,7 +3,8 @@ import { CartContext } from './cart-context.js'
 
 function readCart() {
   try {
-    return JSON.parse(localStorage.getItem('medaura-cart') || '[]')
+    const saved = JSON.parse(localStorage.getItem('medaura-cart') || '[]')
+    return Array.isArray(saved) ? saved.filter((item) => item?.inventoryId && item?.productId && item?.sellerId && Number.isInteger(item.quantity) && item.quantity > 0) : []
   } catch {
     return []
   }
@@ -20,19 +21,27 @@ export function CartProvider({ children }) {
     items,
     count: items.reduce((total, item) => total + item.quantity, 0),
     subtotal: items.reduce((total, item) => total + item.price * item.quantity, 0),
-    addItem(product, sellerId) {
+    addItem(product, offer) {
+      if (!offer?.id || !offer.sellerId) return
       setItems((current) => {
-        const existing = current.find((item) => item.productId === product.id && item.sellerId === sellerId)
-        if (existing) return current.map((item) => item === existing ? { ...item, quantity: item.quantity + 1 } : item)
-        return [...current, { productId: product.id, quantity: 1, price: product.price, sellerId: sellerId || null }]
+        const existing = current.find((item) => item.inventoryId === offer.id)
+        if (existing) return current.map((item) => item === existing ? { ...item, quantity: Math.min(item.quantity + 1, offer.stockQuantity) } : item)
+        return [...current, { productId: product.id, inventoryId: offer.id, sellerId: offer.sellerId, sellerName: offer.storeName, productName: product.name, brand: product.brand, image: product.images?.[0]?.url || '', price: offer.sellingPrice, stockQuantity: offer.stockQuantity, fulfilmentOptions: offer.fulfilmentOptions, quantity: 1 }]
       })
     },
-    updateQuantity(productId, sellerId, quantity) {
+    updateQuantity(inventoryId, quantity) {
       if (quantity < 1) return
-      setItems((current) => current.map((item) => item.productId === productId && item.sellerId === sellerId ? { ...item, quantity } : item))
+      setItems((current) => current.map((item) => item.inventoryId === inventoryId ? { ...item, quantity: Math.min(quantity, item.stockQuantity || quantity) } : item))
     },
-    removeItem(productId, sellerId) {
-      setItems((current) => current.filter((item) => !(item.productId === productId && item.sellerId === sellerId)))
+    removeItem(inventoryId) {
+      setItems((current) => current.filter((item) => item.inventoryId !== inventoryId))
+    },
+    updateListing(inventoryId, listing) {
+      setItems((current) => current.map((item) => item.inventoryId === inventoryId ? { ...item, ...listing } : item))
+    },
+    removeItems(inventoryIds) {
+      const removed = new Set(inventoryIds)
+      setItems((current) => current.filter((item) => !removed.has(item.inventoryId)))
     },
     clear() {
       setItems([])

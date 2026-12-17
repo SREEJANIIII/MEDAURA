@@ -26,6 +26,15 @@ export function AuthProvider({ children }) {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    function expireSession() {
+      setUser(null)
+      setSessionError('Your session has expired. Please sign in again to continue.')
+    }
+    window.addEventListener('medaura:session-expired', expireSession)
+    return () => window.removeEventListener('medaura:session-expired', expireSession)
+  }, [])
+
   const value = useMemo(() => ({
     user,
     loading,

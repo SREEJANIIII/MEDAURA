@@ -8,3 +8,11 @@ export const api = axios.create({
     'X-Medaura-Request': '1',
   },
 })
+
+api.interceptors.response.use((response) => response, (error) => {
+  const requestUrl = error.config?.url || ''
+  if (error.response?.status === 401 && !/\/auth\/(login|register|me)$/.test(requestUrl)) {
+    window.dispatchEvent(new CustomEvent('medaura:session-expired'))
+  }
+  return Promise.reject(error)
+})

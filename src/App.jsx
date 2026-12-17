@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import {
-  ArrowDownWideNarrow, ArrowLeft, ArrowRight, BadgeCheck, Check, ChevronDown, ChevronRight, Clock3,
-  HeartPulse, MapPin, Menu, Minus, Navigation, PackageCheck, Plus, Search, ShieldCheck, ShoppingBag,
-  ShoppingCart, SlidersHorizontal, Stethoscope, Store, Truck, X, Trash2, Cross, Activity, Pill,
-  UserRound, CreditCard, CircleHelp, Phone, FileText, Shield, Info, LocateFixed,
+  ArrowLeft, ArrowRight, BadgeCheck, Check, ChevronDown, ChevronRight, Clock3,
+  HeartPulse, MapPin, Menu, Navigation, PackageCheck, Search, ShieldCheck,
+  ShoppingCart, Stethoscope, Store, Truck, X, Cross, Activity, Pill,
+  UserRound, CircleHelp, Phone, FileText, Shield, Info, LocateFixed,
 } from 'lucide-react'
-import { products, productCategories } from './data/mockProducts'
+import { products } from './data/mockProducts'
 import { getSellerPrice, sellers } from './data/mockSellers'
 import { SellerApplicationForm } from './components/SellerApplicationForm'
-import { sampleOrders } from './data/mockOrders'
+import { LiveProductsPage, LiveProductDetailsPage, CartPage as LiveCartPage, CheckoutPage as LiveCheckoutPage, OrderConfirmationPage, OrdersPage as LiveOrdersPage, OrderDetailsPage as LiveOrderDetailsPage } from './components/CustomerCommerce'
 import { CartProvider } from './context/CartContext'
 import { AuthProvider } from './context/AuthContext'
 import { useCart } from './hooks/useCart'
@@ -23,7 +23,6 @@ import { AdminDashboard } from './components/AdminDashboard'
 const money = (value) => `₹${Number(value).toLocaleString('en-IN')}`
 const productById = (id) => products.find((product) => product.id === id)
 const sellerById = (id) => sellers.find((seller) => seller.id === id)
-const lowestSellerPrice = (product) => Math.min(product.price, ...sellers.filter((seller) => seller.inventory.includes(product.id)).map((seller) => getSellerPrice(seller, product)))
 
 function useLocalState(key, fallback) {
   const [value, setValue] = useState(() => {
@@ -90,7 +89,7 @@ function Footer() {
         <div className="footer-column"><strong>About Medaura</strong><Link to="/about">Our approach</Link><Link to="/contact">Contact</Link><Link to="/help">Help centre</Link><Link to="/orders">Your orders</Link></div>
         <div className="footer-column"><strong>Information</strong><Link to="/privacy">Privacy policy</Link><Link to="/terms">Terms & conditions</Link><Link to="/login">Customer account</Link></div>
       </div>
-      <div className="footer-bottom"><div className="container footer-bottom-inner"><span>© 2026 Medaura. Built for better neighbourhood care.</span><span>Demo experience · No real orders or payments</span></div></div>
+      <div className="footer-bottom"><div className="container footer-bottom-inner"><span>© 2026 Medaura. Built for better neighbourhood care.</span><span>Live order requests · Payments remain pending</span></div></div>
     </footer>
   )
 }
@@ -131,13 +130,14 @@ function AppLayout() {
   }
   return <><ScrollToTop /><Header locationName={locationName.split(',')[0]} onLocation={openLocation} />{sessionError && <div className="container session-error" role="alert">{sessionError}</div>}<main><Routes>
     <Route path="/" element={<HomePage locationName={locationName} />} />
-    <Route path="/products" element={<ProductsPage />} />
-    <Route path="/products/:productId" element={<ProductDetailsPage />} />
+    <Route path="/products" element={<LiveProductsPage />} />
+    <Route path="/products/:productId" element={<LiveProductDetailsPage />} />
     <Route path="/nearby-stores" element={<NearbyStoresPage />} />
-    <Route path="/cart" element={<CartPage />} />
-    <Route path="/checkout" element={<CheckoutPage />} />
-    <Route path="/orders" element={<OrdersPage />} />
-    <Route path="/orders/:orderId" element={<OrderDetailsPage />} />
+    <Route path="/cart" element={<LiveCartPage />} />
+    <Route path="/checkout" element={<ProtectedRoute roles={['customer']}><LiveCheckoutPage /></ProtectedRoute>} />
+    <Route path="/order-confirmation" element={<ProtectedRoute roles={['customer']}><OrderConfirmationPage /></ProtectedRoute>} />
+    <Route path="/orders" element={<ProtectedRoute roles={['customer']}><LiveOrdersPage /></ProtectedRoute>} />
+    <Route path="/orders/:orderId" element={<ProtectedRoute roles={['customer']}><LiveOrderDetailsPage /></ProtectedRoute>} />
     <Route path="/login" element={<AuthPage mode="login" />} />
     <Route path="/register" element={<AuthPage mode="register" />} />
     <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
@@ -150,18 +150,17 @@ function AppLayout() {
 }
 
 function ProductCard({ product, compact = false }) {
-  const { addItem } = useCart()
   const navigate = useNavigate()
   const location = useLocation()
-  const [added, setAdded] = useState(false)
   const listingPath = location.pathname === '/products' ? `${location.pathname}${location.search}` : '/products'
   const availableSellers = sellers.filter((seller) => seller.inventory.includes(product.id)).sort((a, b) => getSellerPrice(a, product) - getSellerPrice(b, product))
   const price = availableSellers.length ? getSellerPrice(availableSellers[0], product) : product.price
+  const liveSearch = `/products?search=${encodeURIComponent(product.name)}`
   return <article className={`product-card ${compact ? 'product-card-compact' : ''}`}>
-    <Link to={`/products/${product.id}`} state={{ from: listingPath }} className="product-card-image"><img src={product.image} alt={product.name} loading="lazy" /><span className="product-category-tag">{product.type === 'medicine' ? 'MEDICINE' : 'EQUIPMENT'}</span></Link>
+    <Link to={liveSearch} state={{ from: listingPath }} className="product-card-image"><img src={product.image} alt={product.name} loading="lazy" /><span className="product-category-tag">{product.type === 'medicine' ? 'MEDICINE' : 'EQUIPMENT'}</span></Link>
     <div className="product-card-content"><span className="product-brand">{product.brand}</span><Link to={`/products/${product.id}`} state={{ from: listingPath }} className="product-title">{product.name}</Link>
       <span className={`stock-label ${product.stock === 'Out of stock' ? 'stock-out' : product.stock === 'Low stock' ? 'stock-low' : ''}`}><span />{product.stock}</span>
-      <div className="product-card-bottom"><div><strong>{money(price)}</strong>{product.mrp > price && <del>{money(product.mrp)}</del>}</div><button className="add-icon" aria-label={`Add ${product.name} to cart`} disabled={!availableSellers.length} onClick={() => { if (!availableSellers.length) return; addItem({ ...product, price }, availableSellers[0].id); setAdded(true); window.setTimeout(() => setAdded(false), 1500) }}>{added ? <Check size={17} /> : <Plus size={18} />}</button></div>
+      <div className="product-card-bottom"><div><strong>{money(price)}</strong>{product.mrp > price && <del>{money(product.mrp)}</del>}</div><button className="add-icon" aria-label={`Find live ${product.name} listings`} onClick={() => navigate(liveSearch)}><Search size={17} /></button></div>
       <button className="seller-count" onClick={() => navigate(`/nearby-stores?productId=${product.id}`)}><Store size={13} /> {availableSellers.length} nearby sellers</button>
     </div>
   </article>
@@ -208,6 +207,7 @@ function Breadcrumbs({ items }) {
   return <nav className="breadcrumbs" aria-label="Breadcrumb"><Link to="/">Home</Link>{items.map((item, index) => <span key={index}><ChevronRight size={13} />{item.to ? <Link to={item.to}>{item.label}</Link> : <span aria-current="page">{item.label}</span>}</span>)}</nav>
 }
 
+/* Legacy mock catalogue screens are no longer routed.
 function ProductsPage() {
   const [params, setParams] = useSearchParams()
   const searchInput = useRef(null)
@@ -275,6 +275,8 @@ function ProductDetailsPage() {
   </div>
 }
 
+*/
+
 const markerIcon = new L.DivIcon({ className: 'map-pin-wrap', html: '<div class="map-pin"><span></span></div>', iconSize: [28, 38], iconAnchor: [14, 35] })
 const equipmentMarkerIcon = new L.DivIcon({ className: 'map-pin-wrap', html: '<div class="map-pin map-pin-equipment"><span></span></div>', iconSize: [28, 38], iconAnchor: [14, 35] })
 const activeMarkerIcon = new L.DivIcon({ className: 'map-pin-wrap', html: '<div class="map-pin map-pin-active"><span></span></div>', iconSize: [32, 42], iconAnchor: [16, 39] })
@@ -299,24 +301,24 @@ function NearbyStoresPage() {
   const selected = params.get('sellerId') || ''
   const [sort, setSort] = useState('distance')
   const [deliveryOnly, setDeliveryOnly] = useState(false)
-  const { addItem } = useCart()
-  const [addedSeller, setAddedSeller] = useState('')
+  const navigate = useNavigate()
   let shown = sellers.filter((seller) => (!activeProductId || seller.inventory.includes(activeProductId)) && (!deliveryOnly || seller.delivery))
   shown = [...shown].sort((a, b) => sort === 'price' && product ? getSellerPrice(a, product) - getSellerPrice(b, product) : a.distance - b.distance)
   function selectSeller(seller) { const next = new URLSearchParams(params); next.set('sellerId', seller.id); setParams(next, { replace: true }) }
   return <div className="page-wrap container"><Breadcrumbs items={[{ label: 'Nearby stores' }]} /><div className="page-heading"><div><span className="eyebrow">YOUR LOCAL HEALTH NETWORK</span><h1>Nearby sellers</h1><p>Explore sample pharmacies and medical suppliers near Indiranagar, Bengaluru.</p></div><span className="demo-badge"><Info size={14} /> Fictional demo sellers</span></div>
-    {product && <div className="seller-context"><span>Comparing sellers for <strong>{product.name}</strong></span><button onClick={() => { const next = new URLSearchParams(params); next.delete('productId'); next.delete('search'); setParams(next) }}>Clear product <X size={14} /></button><Link to={`/products/${product.id}`}>View product <ArrowRight size={14} /></Link></div>}
+    {product && <div className="seller-context"><span>Comparing sample sellers for <strong>{product.name}</strong></span><button onClick={() => { const next = new URLSearchParams(params); next.delete('productId'); next.delete('search'); setParams(next) }}>Clear product <X size={14} /></button><Link to={`/products?search=${encodeURIComponent(product.name)}`}>Find live listings <ArrowRight size={14} /></Link></div>}
     {!product && searchTerm && <div className="seller-context"><span>Seller search context: <strong>“{searchTerm}”</strong></span><Link to={`/products?search=${encodeURIComponent(searchTerm)}`}>View search results <ArrowRight size={14} /></Link></div>}
     <div className="nearby-layout"><section className="nearby-map-section"><div className="map-header"><div><strong>Seller map</strong><span><MapPin size={13} /> Around Indiranagar, Bengaluru</span></div><span className="map-demo-label"><i /> Approximate demo locations</span></div>
       <MapContainer className="seller-map" center={[12.957, 77.646]} zoom={12} scrollWheelZoom={false}><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapController selected={selected} />{shown.map((seller) => <Marker key={seller.id} position={[seller.lat, seller.lng]} title={`${seller.name} demo location`} alt={`${seller.name} demo location`} icon={seller.id === selected ? activeMarkerIcon : seller.type === 'Medical equipment' ? equipmentMarkerIcon : markerIcon} eventHandlers={{ click: () => selectSeller(seller) }}><Popup><strong>{seller.name}</strong><br />{seller.distance.toFixed(1)} km · Demo seller</Popup></Marker>)}</MapContainer>
       <div className="map-legend"><span><i className="legend-teal" /> Sample pharmacy</span><span><i className="legend-navy" /> Equipment supplier</span><span><Info size={13} /> Locations are illustrative</span></div></section>
       <section className="seller-directory"><div className="directory-heading"><div><strong>{shown.length} sellers nearby</strong><small>Demo profiles · Sample stock</small></div><select aria-label="Sort sellers" value={sort} onChange={(event) => setSort(event.target.value)}><option value="distance">Nearest first</option><option value="price" disabled={!product}>Lowest price</option></select></div><label className="delivery-filter"><input type="checkbox" checked={deliveryOnly} onChange={(event) => setDeliveryOnly(event.target.checked)} /> Home delivery available</label>
-        <div className="seller-cards">{shown.map((seller) => <article key={seller.id} onClick={() => selectSeller(seller)} className={`nearby-seller-card ${selected === seller.id ? 'nearby-seller-selected' : ''}`}><div className="nearby-seller-top"><span className={`seller-avatar seller-avatar-${sellers.indexOf(seller) % 3}`}><Store size={18} /></span><span className="seller-rating">★ {seller.rating}</span></div><strong className="nearby-seller-name">{seller.name}</strong><span className="nearby-seller-type">{seller.type} <span>·</span> {seller.area}</span><span className="nearby-distance"><Navigation size={13} /> {seller.distance.toFixed(1)} km away <span>·</span> {seller.inventory.length} demo items</span>{product && <div className="nearby-product-price"><span>{product.name}</span><strong>{money(getSellerPrice(seller, product))}</strong></div>}<div className="seller-options">{seller.pickup && <span><Store size={13} /> Pickup</span>}{seller.delivery && <span><Truck size={13} /> Delivery</span>}</div><div className="nearby-card-actions"><Link to={`/products?sellerId=${seller.id}`} onClick={(event) => event.stopPropagation()}>View products <ArrowRight size={14} /></Link>{product && <Link to={`/products/${product.id}?sellerId=${seller.id}`} onClick={(event) => event.stopPropagation()}>View item <ChevronRight size={14} /></Link>}</div>{product && selected === seller.id && <button className="button button-primary seller-add-button" onClick={(event) => { event.stopPropagation(); addItem({ ...product, price: getSellerPrice(seller, product) }, seller.id); setAddedSeller(seller.id) }}>{addedSeller === seller.id ? <Check size={14} /> : <ShoppingCart size={14} />}{addedSeller === seller.id ? 'Added to cart' : 'Add to cart'}</button>}</article>)}</div>
+        <div className="seller-cards">{shown.map((seller) => <article key={seller.id} onClick={() => selectSeller(seller)} className={`nearby-seller-card ${selected === seller.id ? 'nearby-seller-selected' : ''}`}><div className="nearby-seller-top"><span className={`seller-avatar seller-avatar-${sellers.indexOf(seller) % 3}`}><Store size={18} /></span><span className="seller-rating">★ {seller.rating}</span></div><strong className="nearby-seller-name">{seller.name}</strong><span className="nearby-seller-type">{seller.type} <span>·</span> {seller.area}</span><span className="nearby-distance"><Navigation size={13} /> {seller.distance.toFixed(1)} km away <span>·</span> {seller.inventory.length} demo items</span>{product && <div className="nearby-product-price"><span>{product.name}</span><strong>{money(getSellerPrice(seller, product))}</strong></div>}<div className="seller-options">{seller.pickup && <span><Store size={13} /> Pickup</span>}{seller.delivery && <span><Truck size={13} /> Delivery</span>}</div><div className="nearby-card-actions"><Link to={`/products?search=${encodeURIComponent(product?.name || '')}`} onClick={(event) => event.stopPropagation()}>View live listings <ArrowRight size={14} /></Link>{product && <Link to={`/products?search=${encodeURIComponent(product.name)}`} onClick={(event) => event.stopPropagation()}>Find item <ChevronRight size={14} /></Link>}</div>{product && selected === seller.id && <button className="button button-primary seller-add-button" onClick={(event) => { event.stopPropagation(); navigate(`/products?search=${encodeURIComponent(product.name)}`) }}>Find live listing <ArrowRight size={14} /></button>}</article>)}</div>
         {!shown.length && <div className="empty-results compact-empty"><Store size={24} /><p>No sellers match those options.</p></div>}</section></div>
     <p className="demo-disclaimer"><Info size={14} /> All seller records, inventory, prices, distances and map markers on this page are fictional demo data.</p>
   </div>
 }
 
+/* Legacy demo cart and local order pages are no longer routed.
 function CartPage() {
   const { items, subtotal, updateQuantity, removeItem } = useCart()
   const navigate = useNavigate()
@@ -387,6 +389,8 @@ function OrderDetailsPage() {
     <p className="demo-disclaimer"><Info size={14} /> This is a sample order status for demonstration. It is not connected to a live seller.</p>
   </div>
 }
+
+*/
 
 function AuthPage({ mode }) {
   const login = mode === 'login'
