@@ -18,6 +18,7 @@ import { useCart } from './hooks/useCart'
 import { useAuth } from './hooks/useAuth'
 import { api } from './services/api'
 import { SellerDashboard } from './components/SellerDashboard'
+import { SellerOrders } from './components/SellerOrders'
 import { AdminDashboard } from './components/AdminDashboard'
 
 const money = (value) => `₹${Number(value).toLocaleString('en-IN')}`
@@ -143,6 +144,8 @@ function AppLayout() {
     <Route path="/account" element={<ProtectedRoute><AccountPage /></ProtectedRoute>} />
     <Route path="/seller/application" element={<ProtectedRoute roles={['seller']}><SellerApplicationPage /></ProtectedRoute>} />
     <Route path="/seller/dashboard" element={<ProtectedRoute roles={['seller']}><SellerDashboard /></ProtectedRoute>} />
+    <Route path="/seller/orders" element={<ProtectedRoute roles={['seller']}><SellerOrders /></ProtectedRoute>} />
+    <Route path="/seller/orders/:orderId" element={<ProtectedRoute roles={['seller']}><SellerOrders /></ProtectedRoute>} />
     <Route path="/admin/dashboard" element={<ProtectedRoute roles={['admin']}><AdminDashboard /></ProtectedRoute>} />
     <Route path="/:infoPage" element={<InformationPage />} />
     <Route path="*" element={<NotFoundPage />} />
